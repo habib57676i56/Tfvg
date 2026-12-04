@@ -70,6 +70,68 @@ data class ExtractedMediaChunk(
 
 class VideoMediaProcessor(private val context: Context) {
 
+    suspend fun extractEmbeddedSubtitlesIfPresent(videoUri: Uri): List<VideoSubtitleCue> =
+        withContext(Dispatchers.IO) {
+            val extractor = MediaExtractor()
+            try {
+                if (videoUri.scheme == "file" && videoUri.path != null) {
+                    extractor.setDataSource(videoUri.path!!)
+                } else {
+                    extractor.setDataSource(context, videoUri, null)
+                }
+
+                var subTrackIndex = -1
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.ROOT)
+                    if (mime.contains("subrip") || mime.contains("vtt") || mime.startsWith("text/")) {
+                        subTrackIndex = i
+                        break
+                    }
+                }
+                if (subTrackIndex < 0) return@withContext emptyList()
+
+                extractor.selectTrack(subTrackIndex)
+                val buffer = ByteBuffer.allocate(64 * 1024)
+                val cues = mutableListOf<VideoSubtitleCue>()
+                var nextId = 1
+
+                while (true) {
+                    val sampleSize = extractor.readSampleData(buffer, 0)
+                    if (sampleSize <= 0) break
+                    val sampleBytes = ByteArray(sampleSize)
+                    buffer.get(sampleBytes, 0, sampleSize)
+                    buffer.clear()
+
+                    val rawText = String(sampleBytes, Charsets.UTF_8)
+                        .replace(Regex("<[^>]+>"), "")
+                        .replace("\n", " ")
+                        .trim()
+                    val startMs = (extractor.sampleTime / 1000L).coerceAtLeast(0L)
+                    if (rawText.isNotBlank()) {
+                        cues.add(
+                            VideoSubtitleCue(
+                                id = nextId++,
+                                startMs = startMs,
+                                endMs = startMs + 2800L,
+                                originalText = rawText,
+                                translatedText = rawText
+                            )
+                        )
+                    }
+                    extractor.advance()
+                }
+                cues
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                try {
+                    extractor.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
     suspend fun extractAudioChunksForTranslation(
         videoUri: Uri,
         onStatus: (String) -> Unit

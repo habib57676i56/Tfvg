@@ -44,6 +44,12 @@ private val EMBEDDED_STREAM_URL_PATTERN =
 private val YT_CAPTION_TRACKS_PATTERN =
     Regex(""""captionTracks"\s*:\s*(\[.*?\])""", RegexOption.DOT_MATCHES_ALL)
 
+private val HTML5_TRACK_TAG_PATTERN =
+    Regex("""<track[^>]+src=["']([^"']+)["'][^>]*>""", RegexOption.IGNORE_CASE)
+
+private val HTML5_TRACK_SRCLANG_PATTERN =
+    Regex("""srclang=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
 private val OG_TITLE_PATTERN =
     Regex("""<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 private val HTML_TITLE_PATTERN =
@@ -114,8 +120,8 @@ class VideoLinkResolver {
                     )
                 }
 
-                // Extract public timed caption tracks if present (e.g. YouTube watch pages)
-                val (captions, captionLang) = extractPublicCaptionsFromHtml(html)
+                // Extract public timed caption tracks if present (YouTube or HTML5 <track>)
+                val (captions, captionLang) = extractPublicCaptionsFromHtml(html, finalUrl)
 
                 val enrichedTitle = if (isYouTubeUrl(finalUrl) && extractedTitle.isNullOrBlank()) {
                     fetchYouTubeOEmbedTitle(finalUrl) ?: extractedTitle
@@ -156,53 +162,151 @@ class VideoLinkResolver {
         }
     }
 
-    private fun extractPublicCaptionsFromHtml(html: String): Pair<List<VideoSubtitleCue>, String?> {
-        return try {
-            val match = YT_CAPTION_TRACKS_PATTERN.find(html) ?: return emptyList<VideoSubtitleCue>() to null
-            val arrayJson = match.groupValues.getOrNull(1) ?: return emptyList<VideoSubtitleCue>() to null
-            val tracks = JSONArray(arrayJson)
-            if (tracks.length() == 0) return emptyList<VideoSubtitleCue>() to null
+    private fun extractPublicCaptionsFromHtml(html: String, baseUrl: String): Pair<List<VideoSubtitleCue>, String?> {
+        // 1. Try YouTube captionTracks JSON3
+        try {
+            val match = YT_CAPTION_TRACKS_PATTERN.find(html)
+            val arrayJson = match?.groupValues?.getOrNull(1)
+            if (arrayJson != null) {
+                val tracks = JSONArray(arrayJson)
+                if (tracks.length() > 0) {
+                    var chosenTrack: JSONObject? = null
+                    for (i in 0 until tracks.length()) {
+                        val track = tracks.optJSONObject(i) ?: continue
+                        if (track.optString("kind") != "asr") {
+                            chosenTrack = track
+                            break
+                        }
+                    }
+                    if (chosenTrack == null) {
+                        chosenTrack = tracks.optJSONObject(0)
+                    }
+                    val trackUrl = chosenTrack?.optString("baseUrl")
+                        ?.replace("\\u0026", "&")
+                        ?.trim()
+                        ?.takeIf { it.startsWith("http") }
 
-            // Prefer non-auto manual track or English/first track
-            var chosenTrack: JSONObject? = null
-            for (i in 0 until tracks.length()) {
-                val track = tracks.optJSONObject(i) ?: continue
-                val kind = track.optString("kind")
-                if (kind != "asr") {
-                    chosenTrack = track
-                    break
+                    if (trackUrl != null) {
+                        val langCode = chosenTrack.optString("languageCode").takeIf { it.isNotBlank() }
+                        val json3Url = if (trackUrl.contains("fmt=")) trackUrl else "$trackUrl&fmt=json3"
+                        val payload = downloadSmallText(json3Url)
+                        if (!payload.isNullOrBlank()) {
+                            val cues = parseJson3Captions(payload)
+                            if (cues.isNotEmpty()) return cues to langCode
+                        }
+                    }
                 }
             }
-            if (chosenTrack == null) {
-                chosenTrack = tracks.optJSONObject(0)
+        } catch (e: Exception) {
+            Log.w(TAG, "YouTube caption track extraction skipped", e)
+        }
+
+        // 2. Try HTML5 <track kind="subtitles|captions" src="...vtt/srt">
+        try {
+            val trackMatch = HTML5_TRACK_TAG_PATTERN.findAll(html).firstOrNull()
+            if (trackMatch != null) {
+                val rawSrc = trackMatch.groupValues[1]
+                    .replace("&amp;", "&")
+                    .trim()
+                val absUrl = resolveRelativeUrl(baseUrl, rawSrc)
+                val langCode = HTML5_TRACK_SRCLANG_PATTERN.find(trackMatch.value)
+                    ?.groupValues?.getOrNull(1)
+                if (absUrl != null) {
+                    val subtitleBody = downloadSmallText(absUrl)
+                    if (!subtitleBody.isNullOrBlank()) {
+                        val cues = parseVttOrSrtCaptions(subtitleBody)
+                        if (cues.isNotEmpty()) return cues to langCode
+                    }
+                }
             }
-            val baseUrl = chosenTrack?.optString("baseUrl")
-                ?.replace("\\u0026", "&")
-                ?.trim()
-                ?.takeIf { it.startsWith("http") }
-                ?: return emptyList<VideoSubtitleCue>() to null
+        } catch (e: Exception) {
+            Log.w(TAG, "HTML5 track extraction skipped", e)
+        }
 
-            val langCode = chosenTrack.optString("languageCode").takeIf { it.isNotBlank() }
+        return emptyList<VideoSubtitleCue>() to null
+    }
 
-            // Fetch JSON3 timedtext format
-            val json3Url = if (baseUrl.contains("fmt=")) baseUrl else "$baseUrl&fmt=json3"
-            val conn = (URL(json3Url).openConnection() as HttpURLConnection).apply {
+    private fun downloadSmallText(url: String): String? {
+        return try {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 10_000
                 setRequestProperty("User-Agent", BROWSER_USER_AGENT)
             }
             if (conn.responseCode !in 200..299) {
                 conn.disconnect()
-                return emptyList<VideoSubtitleCue>() to null
+                null
+            } else {
+                val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                conn.disconnect()
+                text
             }
-            val payload = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            conn.disconnect()
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-            val cues = parseJson3Captions(payload)
-            cues to langCode
-        } catch (e: Exception) {
-            Log.w(TAG, "Public caption track extraction skipped", e)
-            emptyList<VideoSubtitleCue>() to null
+    private fun parseVttOrSrtCaptions(body: String): List<VideoSubtitleCue> {
+        val normalized = body.replace("\r\n", "\n").replace("\r", "\n")
+        val timeLineRegex = Regex("""(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}""")
+        val blocks = normalized.split(Regex("""\n{2,}"""))
+        val cues = mutableListOf<VideoSubtitleCue>()
+        var nextId = 1
+
+        for (block in blocks) {
+            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty()) continue
+            val timeIndex = lines.indexOfFirst { timeLineRegex.containsMatchIn(it) }
+            if (timeIndex < 0) continue
+
+            val timeParts = lines[timeIndex].split("-->")
+            val startMs = parseTimestampMs(timeParts.getOrNull(0).orEmpty())
+            val endMs = parseTimestampMs(timeParts.getOrNull(1).orEmpty().substringBefore(" "))
+                .coerceAtLeast(startMs + 600L)
+            val text = lines.drop(timeIndex + 1)
+                .joinToString(" ")
+                .replace(Regex("<[^>]+>"), "")
+                .trim()
+
+            if (text.isNotBlank()) {
+                cues.add(
+                    VideoSubtitleCue(
+                        id = nextId++,
+                        startMs = startMs,
+                        endMs = endMs,
+                        originalText = text,
+                        translatedText = text
+                    )
+                )
+            }
+        }
+        return cues
+    }
+
+    private fun parseTimestampMs(raw: String): Long {
+        val clean = raw.trim().replace(',', '.')
+        val parts = clean.split(":")
+        return try {
+            when (parts.size) {
+                3 -> {
+                    val h = parts[0].toLong()
+                    val m = parts[1].toLong()
+                    val sParts = parts[2].split(".")
+                    val s = sParts[0].toLong()
+                    val ms = sParts.getOrElse(1) { "0" }.padEnd(3, '0').take(3).toLong()
+                    ((h * 3600) + (m * 60) + s) * 1000L + ms
+                }
+                2 -> {
+                    val m = parts[0].toLong()
+                    val sParts = parts[1].split(".")
+                    val s = sParts[0].toLong()
+                    val ms = sParts.getOrElse(1) { "0" }.padEnd(3, '0').take(3).toLong()
+                    ((m * 60) + s) * 1000L + ms
+                }
+                else -> 0L
+            }
+        } catch (_: Exception) {
+            0L
         }
     }
 

@@ -56,7 +56,7 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: TranslationRepository by lazy {
         val db = AppDatabase.getInstance(application)
         TranslationRepository(
-            aiService = GeminiTranslatorService(),
+            aiService = GeminiTranslatorService(application),
             dao = db.translationDao(),
             preferencesRepository = UserPreferencesRepository(application)
         )
@@ -361,6 +361,42 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
+                val embeddedCues = mediaProcessor.extractEmbeddedSubtitlesIfPresent(uri)
+                if (embeddedCues.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            processingState = VideoProcessingState.Preparing(
+                                "تم العثور على ترجمة مدمجة (${embeddedCues.size} جملة)، جاري ترجمتها مجاناً عبر الإنترنت..."
+                            )
+                        )
+                    }
+                    val translatedLines = repository.translateLinesFreeWeb(
+                        lines = embeddedCues.map { it.originalText },
+                        sourceCode = "auto",
+                        targetCode = snapshot.targetLanguage.code
+                    )
+                    val translatedCues = embeddedCues.mapIndexed { idx, cue ->
+                        cue.copy(
+                            translatedText = translatedLines.getOrElse(idx) { cue.originalText }
+                                .ifBlank { cue.originalText }
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            processingState = VideoProcessingState.Ready(
+                                result = VideoTranslationResult(
+                                    detectedLanguage = "تلقائي",
+                                    summary = translatedCues.take(3).joinToString(" • ") { it.translatedText },
+                                    cues = translatedCues
+                                ),
+                                sourceLabel = sourceLabel
+                            ),
+                            statusMessage = "تمت ترجمة الفيديو (${translatedCues.size} جملة متزامنة)"
+                        )
+                    }
+                    return@launch
+                }
+
                 val chunks = mediaProcessor.extractAudioChunksForTranslation(uri) { step ->
                     _uiState.update {
                         it.copy(processingState = VideoProcessingState.Preparing(step))

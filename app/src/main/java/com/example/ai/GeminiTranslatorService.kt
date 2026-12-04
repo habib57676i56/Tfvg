@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.domain.ImageTranslationResult
@@ -10,6 +11,7 @@ import com.example.domain.VideoSubtitleCue
 import com.example.domain.VideoTranslationResult
 import com.example.video.ExtractedMediaChunk
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.HarmBlockThreshold
@@ -50,7 +52,32 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
-class GeminiTranslatorService {
+class FirebaseUnavailableException(message: String) : IllegalStateException(message)
+
+class GeminiTranslatorService(
+    private val context: Context? = null
+) {
+
+    fun isFirebaseAvailable(): Boolean {
+        val ctx = context
+        if (ctx != null) {
+            return ensureFirebaseInitialized(ctx)
+        }
+        return try {
+            FirebaseApp.getInstance()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requireFirebaseReady() {
+        if (!isFirebaseAvailable()) {
+            throw FirebaseUnavailableException(
+                "خدمة التحليل الذكي غير مفعّلة في هذه النسخة لغياب تهيئة Firebase، وتستمر الترجمة الفورية المجانية عبر الإنترنت بالعمل بشكل طبيعي."
+            )
+        }
+    }
 
     private val unblockedSafetySettings = listOf(
         SafetySetting(HarmCategory.HARASSMENT, HarmBlockThreshold.OFF),
@@ -221,6 +248,7 @@ class GeminiTranslatorService {
         tone: TranslationTone,
         onPartialUpdate: (String) -> Unit
     ): String {
+        requireFirebaseReady()
         val sourceDirective = if (sourceLang.code == "auto") {
             "Automatically detect the source language"
         } else {
@@ -253,6 +281,7 @@ class GeminiTranslatorService {
         translatedText: String,
         targetLang: SupportedLanguage
     ): TranslationInsights {
+        requireFirebaseReady()
         val prompt = """
             Analyze this translation into ${targetLang.nativeName} (${targetLang.code}).
             Source text: $sourceText
@@ -297,6 +326,7 @@ class GeminiTranslatorService {
         targetLang: SupportedLanguage,
         tone: TranslationTone
     ): ImageTranslationResult {
+        requireFirebaseReady()
         val scaledBitmap = scaleBitmapForAi(bitmap, maxDimension = 1600)
         val prompt = content {
             image(scaledBitmap)
@@ -377,6 +407,7 @@ class GeminiTranslatorService {
         tone: TranslationTone,
         onChunkProgress: (current: Int, total: Int) -> Unit
     ): VideoTranslationResult {
+        requireFirebaseReady()
         val allCues = mutableListOf<VideoSubtitleCue>()
         var detectedLanguage = ""
         val summaryParts = mutableListOf<String>()

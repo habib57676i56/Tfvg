@@ -90,7 +90,7 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     private val repository: TranslationRepository by lazy {
         val db = AppDatabase.getInstance(application)
         TranslationRepository(
-            aiService = GeminiTranslatorService(),
+            aiService = GeminiTranslatorService(application),
             dao = db.translationDao(),
             preferencesRepository = UserPreferencesRepository(application)
         )
