@@ -13,10 +13,12 @@ import com.example.data.local.UserPreferencesRepository
 import com.example.domain.LanguageCatalog
 import com.example.domain.ResolvedVideoSource
 import com.example.domain.SupportedLanguage
+import com.example.domain.TranslationEngine
 import com.example.domain.TranslationTone
 import com.example.domain.VideoExportState
 import com.example.domain.VideoProcessingState
 import com.example.domain.VideoSubtitleCue
+import com.example.domain.VideoTranslationResult
 import com.example.util.NetworkMonitor
 import com.example.util.TtsManager
 import com.example.video.VideoLinkResolver
@@ -97,8 +99,23 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         if (language.code == "auto") return
         _uiState.update { it.copy(targetLanguage = language) }
         val playable = _uiState.value.activePlayableUri
+        val fallback = _uiState.value.webFallback
         if (playable != null && _uiState.value.processingState is VideoProcessingState.Ready) {
             translatePlayableVideo(playable, _uiState.value.videoTitle)
+        } else if (fallback != null) {
+            translationJob?.cancel()
+            translationJob = viewModelScope.launch {
+                if (fallback.extractedCaptions.isNotEmpty()) {
+                    translateWebCaptions(fallback)
+                } else {
+                    val metaText = listOfNotNull(fallback.title, fallback.description)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+                    if (metaText.isNotBlank()) {
+                        translateWebPageMetadata(metaText, fallback.title ?: "صفحة فيديو")
+                    }
+                }
+            }
         }
     }
 
@@ -179,21 +196,30 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 is ResolvedVideoSource.WebPageFallback -> {
+                    val hasCaptions = resolved.extractedCaptions.isNotEmpty()
                     _uiState.update {
                         it.copy(
                             isResolvingLink = false,
                             activePlayableUri = null,
                             webFallback = resolved,
                             videoTitle = resolved.title ?: "صفحة فيديو",
-                            processingState = VideoProcessingState.Idle
+                            processingState = if (hasCaptions) {
+                                VideoProcessingState.Preparing("تم العثور على نصوص الفيديو (${resolved.extractedCaptions.size} جملة)، جاري الترجمة الفورية عبر الإنترنت...")
+                            } else {
+                                VideoProcessingState.Idle
+                            }
                         )
                     }
-                    // Translate available title/description context automatically if present
-                    val metaText = listOfNotNull(resolved.title, resolved.description)
-                        .filter { s -> s.isNotBlank() }
-                        .joinToString("\n")
-                    if (metaText.isNotBlank()) {
-                        translateWebPageMetadata(metaText, resolved.title ?: "صفحة فيديو")
+                    if (hasCaptions) {
+                        translateWebCaptions(resolved)
+                    } else {
+                        // Translate available title/description context automatically if present
+                        val metaText = listOfNotNull(resolved.title, resolved.description)
+                            .filter { s -> s.isNotBlank() }
+                            .joinToString("\n")
+                        if (metaText.isNotBlank()) {
+                            translateWebPageMetadata(metaText, resolved.title ?: "صفحة فيديو")
+                        }
                     }
                 }
 
@@ -209,6 +235,64 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun translateWebCaptions(fallback: ResolvedVideoSource.WebPageFallback) {
+        val state = _uiState.value
+        val rawCaptions = fallback.extractedCaptions
+        if (rawCaptions.isEmpty()) return
+
+        _uiState.update {
+            it.copy(
+                processingState = VideoProcessingState.Preparing(
+                    "جاري ترجمة نصوص الفيديو (${rawCaptions.size} جملة) عبر الإنترنت..."
+                )
+            )
+        }
+
+        try {
+            val translatedLines = repository.translateLinesFreeWeb(
+                lines = rawCaptions.map { it.originalText },
+                sourceCode = fallback.captionsLanguageCode ?: "auto",
+                targetCode = state.targetLanguage.code
+            )
+            val translatedCues = rawCaptions.mapIndexed { idx, cue ->
+                cue.copy(
+                    translatedText = translatedLines.getOrElse(idx) { cue.originalText }
+                        .ifBlank { cue.originalText }
+                )
+            }
+            val detectedName = fallback.captionsLanguageCode
+                ?.let { code -> LanguageCatalog.findByCode(code.substringBefore("-"), allowAuto = true).arabicName }
+                ?: "تلقائي"
+            val summaryText = translatedCues.take(3).joinToString(" • ") { it.translatedText }
+
+            _uiState.update {
+                it.copy(
+                    processingState = VideoProcessingState.Ready(
+                        result = VideoTranslationResult(
+                            detectedLanguage = detectedName,
+                            summary = summaryText,
+                            cues = translatedCues
+                        ),
+                        sourceLabel = fallback.title ?: "فيديو ويب"
+                    ),
+                    statusMessage = "تم استخراج وترجمة ${translatedCues.size} جملة متزامنة من الفيديو"
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Web caption translation failed", e)
+            val metaText = listOfNotNull(fallback.title, fallback.description)
+                .filter { s -> s.isNotBlank() }
+                .joinToString("\n")
+            if (metaText.isNotBlank()) {
+                translateWebPageMetadata(metaText, fallback.title ?: "صفحة فيديو")
+            } else {
+                _uiState.update { it.copy(processingState = VideoProcessingState.Idle) }
+            }
+        }
+    }
+
     private suspend fun translateWebPageMetadata(metaText: String, title: String) {
         val state = _uiState.value
         try {
@@ -217,6 +301,7 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
                 sourceLang = LanguageCatalog.autoDetect,
                 targetLang = state.targetLanguage,
                 tone = state.tone,
+                engine = TranslationEngine.FREE_WEB,
                 onPartialUpdate = {}
             )
             if (translated.isNotBlank()) {
@@ -230,7 +315,7 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         processingState = VideoProcessingState.Ready(
-                            result = com.example.domain.VideoTranslationResult(
+                            result = VideoTranslationResult(
                                 detectedLanguage = "تلقائي",
                                 summary = translated,
                                 cues = listOf(cue)
@@ -285,10 +370,11 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
                 val result = repository.translateVideoChunks(
                     chunks = chunks,
                     targetLang = snapshot.targetLanguage,
-                    tone = snapshot.tone
+                    tone = snapshot.tone,
+                    preferUncensoredWebRefinement = true
                 ) { current, total ->
                     val stepMsg = if (total > 1) {
-                        "جاري ترجمة المقطع $current من $total بالذكاء الاصطناعي..."
+                        "جاري ترجمة المقطع $current من $total عبر الإنترنت بدقة..."
                     } else {
                         "جاري تفريغ الصوت وترجمته زمنياً بدقة..."
                     }

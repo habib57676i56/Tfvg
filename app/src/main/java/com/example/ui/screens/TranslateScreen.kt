@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
@@ -96,6 +97,7 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.domain.LanguageCatalog
 import com.example.domain.SupportedLanguage
+import com.example.domain.TranslationEngine
 import com.example.domain.TranslationInsights
 import com.example.domain.TranslationTone
 import com.example.ui.InsightsUiState
@@ -125,6 +127,7 @@ fun TranslateScreen(
     onSelectTargetLanguage: (SupportedLanguage) -> Unit,
     onSwapLanguages: () -> Unit,
     onSelectTone: (TranslationTone) -> Unit,
+    onSelectEngine: (TranslationEngine) -> Unit,
     onToggleAutoTranslate: (Boolean) -> Unit,
     onStartVoiceInput: () -> Unit,
     onImageUriSelected: (android.net.Uri) -> Unit,
@@ -205,40 +208,91 @@ fun TranslateScreen(
             onSwapClick = onSwapLanguages
         )
 
-        // Tone Selector Chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TranslationTone.entries.forEach { tone ->
-                val selected = uiState.tone == tone
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectTone(tone) },
-                    label = {
-                        Text(
-                            text = tone.arabicLabel,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    },
-                    leadingIcon = if (selected) {
-                        {
+        // Translation Engine Selector (Free Direct Web vs Smart AI)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TranslationEngine.entries.forEach { engine ->
+                    val selected = uiState.engine == engine
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectEngine(engine) },
+                        label = {
+                            Text(
+                                text = engine.arabicLabel,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        },
+                        leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = if (engine == TranslationEngine.FREE_WEB) {
+                                    Icons.Rounded.Public
+                                } else {
+                                    Icons.Rounded.AutoAwesome
+                                },
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                        }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier.testTag("tone_chip_${tone.id}")
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        modifier = Modifier.testTag("engine_chip_${engine.id}")
+                    )
+                }
+            }
+
+            if (uiState.engine == TranslationEngine.FREE_WEB) {
+                Text(
+                    text = stringResource(R.string.engine_uncensored_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+
+        // Tone Selector Chips (shown clearly when AI Smart is selected, or available for AI refinement)
+        AnimatedVisibility(visible = uiState.engine == TranslationEngine.AI_SMART) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TranslationTone.entries.forEach { tone ->
+                    val selected = uiState.tone == tone
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectTone(tone) },
+                        label = {
+                            Text(
+                                text = tone.arabicLabel,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        },
+                        leadingIcon = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("tone_chip_${tone.id}")
+                    )
+                }
             }
         }
 

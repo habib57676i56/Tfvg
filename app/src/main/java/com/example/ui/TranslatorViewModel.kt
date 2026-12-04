@@ -19,6 +19,7 @@ import com.example.domain.ConversationMessage
 import com.example.domain.LanguageCatalog
 import com.example.domain.SpeakerSide
 import com.example.domain.SupportedLanguage
+import com.example.domain.TranslationEngine
 import com.example.domain.TranslationInsights
 import com.example.domain.TranslationTone
 import com.example.util.NetworkMonitor
@@ -69,6 +70,7 @@ data class TranslatorUiState(
     val sourceLanguage: SupportedLanguage = LanguageCatalog.autoDetect,
     val targetLanguage: SupportedLanguage = LanguageCatalog.findByCode("en", allowAuto = false),
     val tone: TranslationTone = TranslationTone.NATURAL,
+    val engine: TranslationEngine = TranslationEngine.FREE_WEB,
     val autoTranslateTyping: Boolean = true,
     val translationState: TranslationStreamState = TranslationStreamState.Idle,
     val insightsState: InsightsUiState = InsightsUiState.Idle,
@@ -144,11 +146,13 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                 val src = LanguageCatalog.findByCode(prefs.sourceLanguageCode, allowAuto = true)
                 val tgt = LanguageCatalog.findByCode(prefs.targetLanguageCode, allowAuto = false)
                 val tone = TranslationTone.fromId(prefs.toneId)
+                val engine = TranslationEngine.fromId(prefs.engineId)
                 _uiState.update { state ->
                     state.copy(
                         sourceLanguage = src,
                         targetLanguage = tgt,
                         tone = tone,
+                        engine = engine,
                         autoTranslateTyping = prefs.autoTranslateTyping,
                         autoSpeakConversation = prefs.autoSpeakConversation
                     )
@@ -300,6 +304,16 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun selectEngine(engine: TranslationEngine) {
+        _uiState.update { it.copy(engine = engine, insightsState = InsightsUiState.Idle) }
+        viewModelScope.launch {
+            repository.updateEngine(engine.id)
+        }
+        if (_uiState.value.sourceText.isNotBlank()) {
+            executeTranslation(autoSave = true)
+        }
+    }
+
     fun toggleAutoTranslateTyping(enabled: Boolean) {
         _uiState.update { it.copy(autoTranslateTyping = enabled) }
         viewModelScope.launch {
@@ -339,7 +353,8 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                     text = text,
                     sourceLang = snapshot.sourceLanguage,
                     targetLang = snapshot.targetLanguage,
-                    tone = snapshot.tone
+                    tone = snapshot.tone,
+                    engine = snapshot.engine
                 ) { partialText ->
                     if (partialText.isNotEmpty()) {
                         _uiState.update {
@@ -768,7 +783,8 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                     text = trimmed,
                     sourceLang = sourceLang,
                     targetLang = targetLang,
-                    tone = state.tone
+                    tone = state.tone,
+                    engine = state.engine
                 ) { partial ->
                     updateConversationMessage(messageId) {
                         it.copy(translatedText = partial, isStreaming = true)

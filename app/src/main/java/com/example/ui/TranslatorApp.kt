@@ -250,6 +250,7 @@ fun TranslatorApp(
                                     onSelectTargetLanguage = viewModel::selectTargetLanguage,
                                     onSwapLanguages = viewModel::swapLanguages,
                                     onSelectTone = viewModel::selectTone,
+                                    onSelectEngine = viewModel::selectEngine,
                                     onToggleAutoTranslate = viewModel::toggleAutoTranslateTyping,
                                     onStartVoiceInput = viewModel::startVoiceTranslationForMain,
                                     onImageUriSelected = viewModel::translateImageUri,

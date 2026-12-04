@@ -2,8 +2,10 @@ package com.example.video
 
 import android.util.Log
 import com.example.domain.ResolvedVideoSource
+import com.example.domain.VideoSubtitleCue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
@@ -12,7 +14,7 @@ import java.net.URLEncoder
 import java.util.Locale
 
 private const val TAG = "VideoLinkResolver"
-private const val MAX_HTML_BYTES = 512 * 1024
+private const val MAX_HTML_BYTES = 900 * 1024
 private const val BROWSER_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
@@ -38,6 +40,9 @@ private val JSON_LD_CONTENT_URL_PATTERN =
 
 private val EMBEDDED_STREAM_URL_PATTERN =
     Regex("""https?://[^\s"'<>\\]+?\.(?:mp4|m3u8|webm|mpd)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
+
+private val YT_CAPTION_TRACKS_PATTERN =
+    Regex(""""captionTracks"\s*:\s*(\[.*?\])""", RegexOption.DOT_MATCHES_ALL)
 
 private val OG_TITLE_PATTERN =
     Regex("""<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -69,6 +74,7 @@ class VideoLinkResolver {
                 readTimeout = 12_000
                 setRequestProperty("User-Agent", BROWSER_USER_AGENT)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,video/*,*/*")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
             }
 
             val finalUrl = connection.url.toString()
@@ -108,18 +114,28 @@ class VideoLinkResolver {
                     )
                 }
 
-                // For YouTube or similar major platforms, enrich title via public oEmbed if missing
+                // Extract public timed caption tracks if present (e.g. YouTube watch pages)
+                val (captions, captionLang) = extractPublicCaptionsFromHtml(html)
+
                 val enrichedTitle = if (isYouTubeUrl(finalUrl) && extractedTitle.isNullOrBlank()) {
                     fetchYouTubeOEmbedTitle(finalUrl) ?: extractedTitle
                 } else {
                     extractedTitle
                 }
 
+                val reason = if (captions.isNotEmpty()) {
+                    "تم استخراج نصوص الترجمة التوقيتية من الفيديو (${captions.size} جملة) وترجمتها لك مباشرة أسفل المشغل."
+                } else {
+                    "هذه الصفحة تعرض الفيديو عبر مشغل ويب محمي؛ يمكنك تشغيله هنا أو تحميل ملف الفيديو للترجمة والدبلجة المتزامنة الكاملة."
+                }
+
                 return@withContext ResolvedVideoSource.WebPageFallback(
                     pageUrl = finalUrl,
                     title = enrichedTitle,
                     description = extractedDesc,
-                    reasonMessage = "هذه الصفحة تعرض الفيديو عبر مشغل ويب محمي؛ يمكنك تشغيله هنا أو تحميل ملف الفيديو للترجمة والدبلجة المتزامنة الكاملة."
+                    reasonMessage = reason,
+                    extractedCaptions = captions,
+                    captionsLanguageCode = captionLang
                 )
             }
 
@@ -131,14 +147,95 @@ class VideoLinkResolver {
             )
         } catch (e: Exception) {
             Log.w(TAG, "Link resolution fell back to web mode for $normalizedUrl", e)
-            // Still verify if it's a reachable webpage vs malformed network error
             return@withContext ResolvedVideoSource.WebPageFallback(
                 pageUrl = normalizedUrl,
                 title = null,
                 description = null,
-                reasonMessage = "تعذر استخراج بث مباشر من هذا الرابط (${e.localizedMessage ?: "حماية الموقع"})، تم فتحه في المشغل المدمج."
+                reasonMessage = "تم فتح الرابط في المشغل المدمج (${e.localizedMessage ?: "حماية الموقع"})."
             )
         }
+    }
+
+    private fun extractPublicCaptionsFromHtml(html: String): Pair<List<VideoSubtitleCue>, String?> {
+        return try {
+            val match = YT_CAPTION_TRACKS_PATTERN.find(html) ?: return emptyList<VideoSubtitleCue>() to null
+            val arrayJson = match.groupValues.getOrNull(1) ?: return emptyList<VideoSubtitleCue>() to null
+            val tracks = JSONArray(arrayJson)
+            if (tracks.length() == 0) return emptyList<VideoSubtitleCue>() to null
+
+            // Prefer non-auto manual track or English/first track
+            var chosenTrack: JSONObject? = null
+            for (i in 0 until tracks.length()) {
+                val track = tracks.optJSONObject(i) ?: continue
+                val kind = track.optString("kind")
+                if (kind != "asr") {
+                    chosenTrack = track
+                    break
+                }
+            }
+            if (chosenTrack == null) {
+                chosenTrack = tracks.optJSONObject(0)
+            }
+            val baseUrl = chosenTrack?.optString("baseUrl")
+                ?.replace("\\u0026", "&")
+                ?.trim()
+                ?.takeIf { it.startsWith("http") }
+                ?: return emptyList<VideoSubtitleCue>() to null
+
+            val langCode = chosenTrack.optString("languageCode").takeIf { it.isNotBlank() }
+
+            // Fetch JSON3 timedtext format
+            val json3Url = if (baseUrl.contains("fmt=")) baseUrl else "$baseUrl&fmt=json3"
+            val conn = (URL(json3Url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", BROWSER_USER_AGENT)
+            }
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return emptyList<VideoSubtitleCue>() to null
+            }
+            val payload = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            conn.disconnect()
+
+            val cues = parseJson3Captions(payload)
+            cues to langCode
+        } catch (e: Exception) {
+            Log.w(TAG, "Public caption track extraction skipped", e)
+            emptyList<VideoSubtitleCue>() to null
+        }
+    }
+
+    private fun parseJson3Captions(jsonText: String): List<VideoSubtitleCue> {
+        val root = JSONObject(jsonText)
+        val events = root.optJSONArray("events") ?: return emptyList()
+        val list = mutableListOf<VideoSubtitleCue>()
+        var nextId = 1
+
+        for (i in 0 until events.length()) {
+            val ev = events.optJSONObject(i) ?: continue
+            val segs = ev.optJSONArray("segs") ?: continue
+            val text = buildString {
+                for (j in 0 until segs.length()) {
+                    val utf8 = segs.optJSONObject(j)?.optString("utf8").orEmpty()
+                    append(utf8)
+                }
+            }.replace("\n", " ").trim()
+
+            if (text.isBlank()) continue
+            val startMs = ev.optLong("tStartMs", 0L).coerceAtLeast(0L)
+            val durMs = ev.optLong("dDurationMs", 2500L).coerceAtLeast(600L)
+            list.add(
+                VideoSubtitleCue(
+                    id = nextId++,
+                    startMs = startMs,
+                    endMs = startMs + durMs,
+                    originalText = text,
+                    translatedText = text
+                )
+            )
+        }
+        return list
     }
 
     private fun normalizeUrl(raw: String): String? {

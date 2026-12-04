@@ -16,6 +16,7 @@ data class TranslatorPreferences(
     val sourceLanguageCode: String = "auto",
     val targetLanguageCode: String = "en",
     val toneId: String = "natural",
+    val engineId: String = "free_web",
     val autoTranslateTyping: Boolean = true,
     val autoSpeakConversation: Boolean = true
 )
@@ -25,6 +26,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SOURCE_LANG = stringPreferencesKey("source_lang")
         val TARGET_LANG = stringPreferencesKey("target_lang")
         val TONE_ID = stringPreferencesKey("tone_id")
+        val ENGINE_ID = stringPreferencesKey("engine_id")
         val AUTO_TRANSLATE_TYPING = booleanPreferencesKey("auto_translate_typing")
         val AUTO_SPEAK_CONVERSATION = booleanPreferencesKey("auto_speak_conversation")
     }
@@ -34,6 +36,7 @@ class UserPreferencesRepository(private val context: Context) {
             sourceLanguageCode = prefs[Keys.SOURCE_LANG] ?: "auto",
             targetLanguageCode = prefs[Keys.TARGET_LANG] ?: "en",
             toneId = prefs[Keys.TONE_ID] ?: "natural",
+            engineId = prefs[Keys.ENGINE_ID] ?: "free_web",
             autoTranslateTyping = prefs[Keys.AUTO_TRANSLATE_TYPING] ?: true,
             autoSpeakConversation = prefs[Keys.AUTO_SPEAK_CONVERSATION] ?: true
         )
@@ -49,6 +52,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun updateTone(toneId: String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.TONE_ID] = toneId
+        }
+    }
+
+    suspend fun updateEngine(engineId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ENGINE_ID] = engineId
         }
     }
 

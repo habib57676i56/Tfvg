@@ -84,6 +84,19 @@ data class VideoTranslationResult(
     val cues: List<VideoSubtitleCue>
 )
 
+enum class TranslationEngine(
+    val id: String,
+    val arabicLabel: String
+) {
+    FREE_WEB("free_web", "نت مباشر (مجاني وحر)"),
+    AI_SMART("ai_smart", "ذكاء اصطناعي (نبرة ذكية)");
+
+    companion object {
+        fun fromId(id: String): TranslationEngine =
+            entries.firstOrNull { it.id == id } ?: FREE_WEB
+    }
+}
+
 sealed interface ResolvedVideoSource {
     data class PlayableStream(
         val playableUrl: String,
@@ -96,7 +109,9 @@ sealed interface ResolvedVideoSource {
         val pageUrl: String,
         val title: String?,
         val description: String?,
-        val reasonMessage: String
+        val reasonMessage: String,
+        val extractedCaptions: List<VideoSubtitleCue> = emptyList(),
+        val captionsLanguageCode: String? = null
     ) : ResolvedVideoSource
 
     data class Failed(val errorMessage: String) : ResolvedVideoSource

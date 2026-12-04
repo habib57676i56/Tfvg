@@ -23,13 +23,73 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Prepare debug keystore if base64 present
+      - name: Set up Android SDK and accept licenses
+        shell: bash
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            SDK_ROOT="$HOME/android-sdk"
+            mkdir -p "$SDK_ROOT"
+          fi
+
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1 || true)
+          if [ -z "$SDKMANAGER" ] && command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER=$(command -v sdkmanager)
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
+            mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+
+          # Accept all Android SDK licenses without failing on SIGPIPE
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+
+          # Install modern packages directly (never request deprecated 'tools')
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
+
+          AVAILABLE_LIST=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list 2>/dev/null || true)
+          PLATFORM_PKGS=$(echo "$AVAILABLE_LIST" | grep -oE 'platforms;android-36(\.[0-9]+)?' | sort -u || true)
+          BUILD_TOOLS_PKG=$(echo "$AVAILABLE_LIST" | grep -oE 'build-tools;36\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
+
+          if [ -n "$PLATFORM_PKGS" ]; then
+            for pkg in $PLATFORM_PKGS; do
+              "$SDKMANAGER" --sdk_root="$SDK_ROOT" "$pkg" || true
+            done
+          fi
+
+          if [ -n "$BUILD_TOOLS_PKG" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "$BUILD_TOOLS_PKG" || true
+          fi
+
+      - name: Prepare debug keystore
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
       - name: Set up Gradle
@@ -38,7 +98,8 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug
+        shell: bash
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -52,5 +113,7 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           name: "Instant Translate v1.0.${{ github.run_number }}"
           files: app/build/outputs/apk/debug/*.apk
+          generate_release_notes: true
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

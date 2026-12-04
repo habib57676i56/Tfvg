@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name">ترجمة فورية</string>
-    <string name="app_subtitle">مدعوم بالذكاء الاصطناعي عبر الإنترنت</string>
+    <string name="app_subtitle">ترجمة مجانية عبر الإنترنت • دقيقة وشاملة لكل الكلمات</string>
+
+    <string name="engine_uncensored_hint">محرك مباشر عبر الإنترنت مجاناً وبدون مفاتيح API — يترجم جميع الكلمات والعامية والمسبات بدقة</string>
+    <string name="video_uncensored_note">ترجمة فيديو مباشرة وشاملة لكل الكلمات والعامية والشتائم دون حجب</string>
 
     <string name="tab_translate">ترجمة</string>
     <string name="tab_video">فيديو</string>

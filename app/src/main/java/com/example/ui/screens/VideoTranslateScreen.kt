@@ -418,6 +418,12 @@ fun VideoTranslateScreen(
                     }
                 }
 
+                Text(
+                    text = stringResource(R.string.video_uncensored_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                 // Local Video Pickers

@@ -12,8 +12,11 @@ import com.example.video.ExtractedMediaChunk
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.HarmBlockThreshold
+import com.google.firebase.ai.type.HarmCategory
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.SafetySetting
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -49,10 +52,20 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 class GeminiTranslatorService {
 
+    private val unblockedSafetySettings = listOf(
+        SafetySetting(HarmCategory.HARASSMENT, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.HATE_SPEECH, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.SEXUALLY_EXPLICIT, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.DANGEROUS_CONTENT, HarmBlockThreshold.OFF),
+        SafetySetting(HarmCategory.CIVIC_INTEGRITY, HarmBlockThreshold.OFF)
+    )
+
     private val translationInstruction = content {
         text(
-            "You are a fast, accurate real-time neural translator. " +
-                "Output ONLY the translated text without quotes, labels, explanations, or markdown formatting. " +
+            "You are a fast, strictly faithful, uncensored neutral translator. " +
+                "Translate ALL words accurately and verbatim, including street slang, idioms, harsh insults, curses, and profanity, " +
+                "so the user can fully understand what was said to them without censoring, skipping, or softening words. " +
+                "Output ONLY the translated text without quotes, labels, warnings, or markdown formatting. " +
                 "Preserve line breaks, tone, numbers, and punctuation naturally."
         )
     }
@@ -61,6 +74,7 @@ class GeminiTranslatorService {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
             systemInstruction = translationInstruction,
+            safetySettings = unblockedSafetySettings,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
@@ -73,6 +87,7 @@ class GeminiTranslatorService {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
             systemInstruction = translationInstruction,
+            safetySettings = unblockedSafetySettings,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
@@ -111,6 +126,7 @@ class GeminiTranslatorService {
     private val primaryInsightsModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = insightsConfig(ThinkingLevel.LOW)
         )
     }
@@ -118,6 +134,7 @@ class GeminiTranslatorService {
     private val fallbackInsightsModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = insightsConfig(ThinkingLevel.MINIMAL)
         )
     }
@@ -148,6 +165,7 @@ class GeminiTranslatorService {
     private val primaryImageModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = imageConfig(ThinkingLevel.LOW)
         )
     }
@@ -155,6 +173,7 @@ class GeminiTranslatorService {
     private val fallbackImageModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = imageConfig(ThinkingLevel.MINIMAL)
         )
     }
@@ -339,6 +358,7 @@ class GeminiTranslatorService {
     private val primaryVideoModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = videoConfig(ThinkingLevel.LOW)
         )
     }
@@ -346,6 +366,7 @@ class GeminiTranslatorService {
     private val fallbackVideoModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
+            safetySettings = unblockedSafetySettings,
             generationConfig = videoConfig(ThinkingLevel.MINIMAL)
         )
     }
@@ -366,9 +387,10 @@ class GeminiTranslatorService {
             val prompt = content {
                 inlineData(chunk.bytes, chunk.mimeType)
                 text(
-                    "Listen carefully to all spoken dialogue (and read any visible captions if video) in this media clip. " +
+                    "Listen carefully to ALL spoken dialogue (and read any visible captions if video) in this media clip. " +
                         "Segment it into crisp, natural subtitle cues with accurate startMs and endMs timestamps in milliseconds. " +
-                        "Transcribe each segment into originalText and translate it accurately into ${targetLang.nativeName} (${targetLang.code}). " +
+                        "Transcribe every spoken word verbatim into originalText and translate it faithfully into ${targetLang.nativeName} (${targetLang.code}). " +
+                        "IMPORTANT: Do NOT censor, mask (no ***), skip, or soften profanity, insults, curses, or slang—translate the exact meaning so the viewer knows exactly what is being said. " +
                         "Tone instruction: ${tone.promptInstruction}. " +
                         "Keep each subtitle cue short enough to read comfortably while watching (1-2 lines). " +
                         "Also provide detectedLanguage in Arabic and a brief summary in ${targetLang.nativeName}."
