@@ -1,0 +1,86 @@
+<resources>
+    <string name="app_name">ترجمة فورية</string>
+    <string name="app_subtitle">مدعوم بالذكاء الاصطناعي عبر الإنترنت</string>
+
+    <string name="tab_translate">ترجمة</string>
+    <string name="tab_video">فيديو</string>
+    <string name="tab_conversation">محادثة</string>
+    <string name="tab_history">السجل</string>
+
+    <string name="video_section_title">ترجمة ودبلجة الفيديو</string>
+    <string name="video_section_subtitle">ألصق رابط فيديو أو اختر ملفاً للترجمة الفورية</string>
+    <string name="video_url_hint">ألصق رابط فيديو من أي موقع أو منصة...</string>
+    <string name="video_translate_link_btn">تشغيل وترجمة الرابط</string>
+    <string name="video_pick_gallery">من المعرض</string>
+    <string name="video_pick_file">ملف من الجهاز</string>
+    <string name="video_toggle_subtitles">الترجمة</string>
+    <string name="video_toggle_dubbing">دبلجة صوتية</string>
+    <string name="video_toggle_original">النص الأصلي</string>
+    <string name="video_empty_title">شاهد وترجم أي فيديو فوراً</string>
+    <string name="video_empty_desc">ألصق رابط فيديو مباشر أو اختر مقطعاً من جهازك للحصول على ترجمة متزامنة، دبلجة صوتية، وإمكانية تنزيل الفيديو مترجماً.</string>
+    <string name="video_transcript_title">النص والترجمة المتزامنة</string>
+    <string name="video_web_player_title">مشغل الويب المدمج</string>
+    <string name="video_pick_local_for_dubbing">اختر ملف الفيديو من جهازك للترجمة والدبلجة الكاملة</string>
+    <string name="video_export_title">تنزيل وحفظ النتيجة</string>
+    <string name="video_export_dubbed_mp4">تنزيل فيديو مدبلج ومترجم (MP4)</string>
+    <string name="video_export_subtitled_mp4">تنزيل فيديو مع ترجمة مدمجة (MP4)</string>
+    <string name="video_export_srt">حفظ ملف الترجمة (.SRT)</string>
+
+    <string name="status_online">متصل • ترجمة فورية</string>
+    <string name="status_offline">غير متصل بالإنترنت</string>
+
+    <string name="source_input_hint">اكتب أو الصق النص للترجمة الفورية...</string>
+    <string name="translate_now">ترجم الآن</string>
+    <string name="translating_progress">جاري الترجمة الفورية...</string>
+    <string name="translating_image_progress">جاري استخراج النص وترجمته...</string>
+    <string name="auto_translate_label">تلقائي</string>
+
+    <string name="action_clear">مسح</string>
+    <string name="action_paste">لصق</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_speak">نطق</string>
+    <string name="action_stop_speak">إيقاف</string>
+    <string name="action_favorite">حفظ</string>
+    <string name="action_mic">صوت</string>
+    <string name="action_gallery">صورة</string>
+    <string name="action_camera">كاميرا</string>
+    <string name="action_insights">النطق والتحليل</string>
+    <string name="action_swap_languages">تبديل اللغات</string>
+    <string name="action_retry">إعادة المحاولة</string>
+
+    <string name="select_source_language">اختر لغة النص</string>
+    <string name="select_target_language">اختر لغة الترجمة</string>
+    <string name="search_language_hint">ابحث عن لغة...</string>
+
+    <string name="copied_feedback">تم نسخ الترجمة</string>
+    <string name="listening_prompt">جاري الاستماع... تحدث الآن</string>
+    <string name="mic_permission_needed">يلزم منح صلاحية الميكروفون للترجمة الصوتية</string>
+
+    <string name="insights_pronunciation">طريقة النطق</string>
+    <string name="insights_detected">اللغة المكتشفة</string>
+    <string name="insights_alternatives">بدائل طبيعية</string>
+    <string name="insights_note">ملاحظة لغوية</string>
+
+    <string name="quick_phrases_title">جرّب جملاً سريعة</string>
+    <string name="quick_phrase_1">مرحباً، كيف حالك اليوم؟</string>
+    <string name="quick_phrase_2">أين تقع أقرب محطة قطار من هنا؟</string>
+    <string name="quick_phrase_3">أود حجز طاولة لشخصين مساء اليوم.</string>
+
+    <string name="conversation_title">وضع المحادثة الفورية</string>
+    <string name="conversation_auto_speak">نطق تلقائي</string>
+    <string name="conversation_clear">مسح المحادثة</string>
+    <string name="conversation_empty_title">محادثة ثنائية اللغة</string>
+    <string name="conversation_empty_desc">تحدث أو اكتب بأي من اللغتين لتظهر الترجمة الفورية وتُنطق تلقائياً للطرف الآخر.</string>
+    <string name="conversation_type_hint">أو اكتب رسالة سريعة...</string>
+
+    <string name="history_title">السجل والمحفوظات</string>
+    <string name="history_search_hint">ابحث في الترجمات السابقة...</string>
+    <string name="history_filter_all">الكل</string>
+    <string name="history_filter_favorites">المفضلة</string>
+    <string name="history_clear_non_fav">مسح السجل</string>
+    <string name="history_empty_title">لا توجد ترجمات محفوظة بعد</string>
+    <string name="history_empty_desc">كل ترجمة تقوم بها ستظهر هنا تلقائياً لسهولة الرجوع إليها أو إضافتها للمفضلة.</string>
+    <string name="favorites_empty_title">المفضلة فارغة</string>
+    <string name="favorites_empty_desc">اضغط على أيقونة النجمة بجانب أي ترجمة لحفظها هنا.</string>
+</resources>

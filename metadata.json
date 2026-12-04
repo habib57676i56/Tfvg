@@ -1,0 +1,6 @@
+{
+  "name": "ترجمة فورية",
+  "description": "تطبيق ترجمة فورية ذكي يدعم النصوص والمحادثات الصوتية وترجمة الصور عبر الإنترنت",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
